@@ -816,7 +816,7 @@ describe("POST /v1/productions/:id/items/:itemId/conclude", () => {
       (
         await testPrisma.stockMovement.findMany({
           where: { productSku, type: "PRODUCTION_CONSUMPTION" },
-          orderBy: { quantity: "asc" },
+          orderBy: [{ quantity: "asc" }, { unitCost: "asc" }],
         })
       ).map((movement) => ({
         lotId: movement.lotId,

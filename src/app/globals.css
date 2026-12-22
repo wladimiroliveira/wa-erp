@@ -46,6 +46,14 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* What was just added to a list, told apart for a moment. */
+  --animate-highlight: highlight 1.5s ease-out;
+
+  @keyframes highlight {
+    from {
+      background-color: var(--accent);
+    }
+  }
 }
 
 :root {

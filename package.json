@@ -19,7 +19,7 @@
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
     "db:generate": "prisma generate",
-    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:dev": "prisma migrate dev && prisma generate",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "openapi:dump": "tsx scripts/dump-openapi.ts",
@@ -30,7 +30,8 @@
     "@base-ui/react": "^1.10.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@hookform/resolvers": "^7.0.24",
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -65,9 +66,17 @@
     "husky": "^9.1.7",
     "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
-    "prisma": "^6.19.3",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "^3.22.6"
+    },
+    "prisma": {
+      "mysql2": "^3.27.0"
+    }
   }
 }

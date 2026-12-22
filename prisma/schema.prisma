@@ -1,13 +1,11 @@
 generator client {
   provider      = "prisma-client-js"
   // Generated once at install into node_modules, which Next bundles for the server as it does any
-  // package. The second target is the one Vercel runs on.
-  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+  // package.
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum Permission {

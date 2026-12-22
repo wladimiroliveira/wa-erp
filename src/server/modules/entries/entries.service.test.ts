@@ -115,7 +115,7 @@ describe("recordEntry by packaging", () => {
     repository.insertEntry.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError("Foreign key constraint violated", {
         code: "P2003",
-        clientVersion: "6",
+        clientVersion: "7",
       }),
     );
 

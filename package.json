@@ -11,6 +11,7 @@
     "test:integration": "vitest run --project integration",
     "test:all": "vitest run",
     "test:watch": "vitest",
+    "ci:local": "npm ci --dry-run --loglevel=error && npm run lint:prettier:check && npm run lint:eslint:check && npm run test:all",
     "typecheck": "tsc",
     "lint:prettier:check": "prettier --check .",
     "lint:prettier:fix": "prettier --write .",

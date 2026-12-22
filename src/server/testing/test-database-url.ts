@@ -1,4 +1,4 @@
-const TEST_SCHEMA = "test";
+export const TEST_SCHEMA = "test";
 
 // The integration suite truncates every table of the schema it is pointed at, so it only ever runs
 // against the one that exists for it. The message leaves the URL out: it carries the password.

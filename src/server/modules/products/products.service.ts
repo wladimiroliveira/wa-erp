@@ -1,6 +1,6 @@
 import type { MeasurementUnit } from "@prisma/client";
 import type { z } from "zod";
-import { isUniqueViolation } from "@/server/lib/prisma-errors";
+import { isUniqueViolation, violatedIndexOf } from "@/server/lib/prisma-errors";
 import { fail, succeed, type Result } from "@/server/lib/result";
 import { decimalSchema } from "@/shared/decimal";
 import { convert, IncompatibleUnitsError, normalizeDecimal } from "@/shared/units";
@@ -82,11 +82,11 @@ const gtinsOf = (packagings: TypedPackaging[]) => packagings.flatMap(({ gtin }) 
 function conflictOfViolation(error: unknown) {
   if (!isUniqueViolation(error)) throw error;
 
-  const target = String(error.meta?.target ?? "");
+  const index = violatedIndexOf(error);
 
-  if (target.includes("content")) return fail(409, PRODUCT_CONFLICTS.brandAndContent);
-  if (target.includes("gtin")) return fail(409, PRODUCT_CONFLICTS.gtin);
-  if (target.includes("description")) return fail(409, PRODUCT_CONFLICTS.description);
+  if (index.includes("content")) return fail(409, PRODUCT_CONFLICTS.brandAndContent);
+  if (index.includes("gtin")) return fail(409, PRODUCT_CONFLICTS.gtin);
+  if (index.includes("description")) return fail(409, PRODUCT_CONFLICTS.description);
 
   // A unique index this does not know of: saying "description taken" would be a lie.
   throw error;

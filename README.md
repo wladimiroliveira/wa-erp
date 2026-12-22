@@ -64,11 +64,13 @@ arquivo, e um teste unitário falha quando ele sai de sincronia com as rotas. Mu
 
 ## Implantação
 
-- **Vercel.** `postinstall` roda `prisma generate`; o schema declara o alvo `rhel-openssl-3.0.x`.
+- **Vercel.** `postinstall` roda `prisma generate`, que não precisa de `DATABASE_URL`.
   As migrações não rodam no build: aplique-as com `npm run db:migrate:deploy` como passo de
   release, ou configure o comando de build como `npx prisma migrate deploy && next build`.
 - **Postgres com pool.** Funções serverless abrem conexões por instância; use um banco com pooler
-  (Neon, Supabase, PgBouncer) na `DATABASE_URL`.
+  (Neon, Supabase, PgBouncer) na `DATABASE_URL`. Quem conecta é o driver `pg`, que ignora os
+  parâmetros próprios do Prisma na URL (`connection_limit`, `pgbouncer`) e recusa certificado TLS
+  que não consegue validar.
 - **HTTPS.** O cookie de sessão é `secure` em produção e só chega por HTTPS.
 - **Rate limit do login.** Vive na memória de cada instância, como no `wa-api`. É um freio a
   varreduras de senha, não uma garantia global.

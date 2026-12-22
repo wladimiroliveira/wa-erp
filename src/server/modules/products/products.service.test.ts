@@ -37,11 +37,11 @@ const create = (body: Record<string, unknown>) =>
 
 const edit = (body: Record<string, unknown>) => editProduct(SKU, updateProductBodySchema.parse(body));
 
-const uniqueViolation = (target: string[]) =>
+const uniqueViolation = (index: string) =>
   new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
     code: "P2002",
-    clientVersion: "6",
-    meta: { target },
+    clientVersion: "7",
+    meta: { driverAdapterError: { cause: { kind: "UniqueConstraintViolation", constraint: { index } } } },
   });
 
 beforeEach(() => {
@@ -142,7 +142,7 @@ describe("createProduct", () => {
   });
 
   it("answers 409 when a concurrent save takes the brand and content first", async () => {
-    repository.insertProduct.mockRejectedValue(uniqueViolation(["product_sku", "brand", "content"]));
+    repository.insertProduct.mockRejectedValue(uniqueViolation("uq_product_packagings_product_sku_brand_content"));
 
     const result = await create({ packagings: [{ brand: "União", content: "1", unit: "KILOGRAM" }] });
 
@@ -166,7 +166,7 @@ describe("createProduct", () => {
   });
 
   it("answers 409, not a crash, when a concurrent save takes the description first", async () => {
-    repository.insertProduct.mockRejectedValue(uniqueViolation(["description"]));
+    repository.insertProduct.mockRejectedValue(uniqueViolation("products_description_key"));
 
     expect(await create({})).toEqual({ ok: false, status: 409, message: PRODUCT_CONFLICTS.description });
   });
@@ -286,7 +286,7 @@ describe("editProduct", () => {
   });
 
   it("lets a unique violation it does not know of through, instead of calling it a description taken", async () => {
-    repository.updateProduct.mockRejectedValue(uniqueViolation(["some_other_column"]));
+    repository.updateProduct.mockRejectedValue(uniqueViolation("products_some_other_column_key"));
 
     await expect(edit({ description: "açúcar mascavo" })).rejects.toThrow(Prisma.PrismaClientKnownRequestError);
   });
@@ -303,11 +303,11 @@ describe("editProduct", () => {
   });
 
   it.each([
-    [["product_sku", "brand", "content"], PRODUCT_CONFLICTS.brandAndContent],
-    [["gtin"], PRODUCT_CONFLICTS.gtin],
-    [["description"], PRODUCT_CONFLICTS.description],
-  ])("answers 409 when the write hits the unique index on %j", async (target, message) => {
-    repository.updateProduct.mockRejectedValue(uniqueViolation(target));
+    ["uq_product_packagings_product_sku_brand_content", PRODUCT_CONFLICTS.brandAndContent],
+    ["product_packagings_gtin_key", PRODUCT_CONFLICTS.gtin],
+    ["products_description_key", PRODUCT_CONFLICTS.description],
+  ])("answers 409 when the write hits the unique index %s", async (index, message) => {
+    repository.updateProduct.mockRejectedValue(uniqueViolation(index));
 
     const result = await edit({
       packagings: [

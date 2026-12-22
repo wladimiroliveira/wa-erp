@@ -100,7 +100,8 @@ function NumericInput({
   function handleBlur(event: React.FocusEvent<HTMLInputElement>) {
     const field = event.currentTarget;
 
-    if (format === "decimal" && minFractionDigits > 0) {
+    // Disabling a focused field blurs it too: nobody left it, so there is no typing to complete.
+    if (format === "decimal" && minFractionDigits > 0 && !field.disabled) {
       const padded = padDecimalInput(field.value, minFractionDigits);
       if (padded !== field.value) writeAsTyped(field, padded);
     }

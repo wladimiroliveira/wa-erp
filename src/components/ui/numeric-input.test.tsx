@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { NumericInput } from "@/components/ui/numeric-input";
@@ -84,6 +84,20 @@ describe("NumericInput", () => {
 
     expect(field).toHaveValue("1.234,50");
     expect(onChange.mock.results.at(-1)?.value).toBe("1.234,50");
+  });
+
+  it("leaves the amount alone when it loses the focus by being disabled", async () => {
+    const onChange = heard();
+    const { rerender } = render(<NumericInput aria-label="Custo" minFractionDigits={2} onChange={onChange} />);
+    const field = screen.getByLabelText("Custo");
+    await userEvent.type(field, "50");
+    onChange.mockClear();
+
+    rerender(<NumericInput aria-label="Custo" minFractionDigits={2} onChange={onChange} disabled />);
+    fireEvent.blur(field);
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(field).toHaveValue("50");
   });
 
   it("shows what comes before and after the amount, out of its value", async () => {

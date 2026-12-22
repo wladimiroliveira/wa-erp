@@ -1,23 +1,25 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { Fragment, useId, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { isCurrent, NAV_ITEMS } from "@/components/layout/nav-items";
+import { isCurrent, NAV_GROUPS, type NavGroup } from "@/components/layout/nav-items";
 import { AsideSlotProvider, CrumbSlotProvider, TitleSlotProvider } from "@/components/layout/PageTitle";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  SidebarSeparator,
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
@@ -53,10 +55,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function AppSidebar() {
   const { user, can } = useSession();
-  const pathname = usePathname();
   const [leaving, startLeaving] = useTransition();
 
-  const destinations = NAV_ITEMS.filter((item) => can(item.permission));
+  const groups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => can(item.permission)),
+  })).filter((group) => group.items.length > 0);
 
   return (
     <Sidebar collapsible="icon">
@@ -70,23 +74,17 @@ function AppSidebar() {
         <SidebarTrigger className="size-8" />
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu className="gap-1">
-            {destinations.map((item) => (
-              <SidebarMenuItem key={item.to}>
-                <SidebarMenuButton
-                  render={<Link href={item.to} aria-current={isCurrent(pathname, item.to) ? "page" : undefined} />}
-                  tooltip={item.label}
-                  className={`aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground`}
-                >
-                  <item.icon />
-                  <span>{item.label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu>
-        </SidebarGroup>
+      {/* Folded, the icons still scroll: a short window must not cut the last ones off. */}
+      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
+        {groups.map((group, index) => (
+          <Fragment key={group.label}>
+            {/* Folded, the titles are gone and the line is what tells the groups apart. */}
+            {index > 0 ? (
+              <SidebarSeparator className="hidden data-horizontal:w-auto group-data-[collapsible=icon]:block" />
+            ) : null}
+            <SidebarNavGroup group={group} />
+          </Fragment>
+        ))}
       </SidebarContent>
 
       <SidebarFooter>
@@ -106,6 +104,34 @@ function AppSidebar() {
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+function SidebarNavGroup({ group }: { group: NavGroup }) {
+  const pathname = usePathname();
+  const labelId = useId();
+
+  return (
+    <SidebarGroup role="group" aria-labelledby={labelId}>
+      {/* Folded, the title is only transparent and lies over the icon above it: it must not take its clicks. */}
+      <SidebarGroupLabel id={labelId} className="pointer-events-none">
+        {group.label}
+      </SidebarGroupLabel>
+      <SidebarMenu className="gap-1">
+        {group.items.map((item) => (
+          <SidebarMenuItem key={item.to}>
+            <SidebarMenuButton
+              render={<Link href={item.to} aria-current={isCurrent(pathname, item.to) ? "page" : undefined} />}
+              tooltip={item.label}
+              className={`aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground`}
+            >
+              <item.icon />
+              <span>{item.label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
   );
 }
 

@@ -149,7 +149,7 @@ describe("AppShell", () => {
   it("offers the stock analysis to whoever may read the reports", async () => {
     renderWithProviders(<AppShell>{null}</AppShell>, { user: aCurrentUser({ permissions: ["REPORTS_READ"] }) });
 
-    expect(await screen.findByRole("link", { name: "Estoque" })).toHaveAttribute("href", "/stock");
+    expect(await screen.findByRole("link", { name: "Análise de estoque" })).toHaveAttribute("href", "/stock");
   });
 
   it("offers the suppliers to whoever may read the catalog", async () => {
@@ -207,6 +207,84 @@ describe("AppShell", () => {
 
     // The action ends the session and redirects; the shell only has to ask it.
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("AppShell, menu groups", () => {
+  const menuGroups = () =>
+    screen.getAllByRole("group").map((group) => ({
+      label:
+        group.getAttribute("aria-labelledby") &&
+        document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent,
+      items: within(group)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    }));
+
+  it("gathers the destinations by business area, the daily work first", () => {
+    renderWithProviders(<AppShell>{null}</AppShell>, {
+      user: aCurrentUser({
+        permissions: [
+          "CATALOG_READ",
+          "CATALOG_UPDATE",
+          "ENTRIES_READ",
+          "ENTRIES_CREATE",
+          "PRODUCTION_READ",
+          "SALES_READ",
+          "REPORTS_READ",
+          "PRICING_READ",
+          "LOSSES_UPDATE",
+          "ACCESS_READ",
+        ],
+      }),
+    });
+
+    expect(menuGroups()).toEqual([
+      { label: "Estoque", items: ["Análise de estoque", "Entradas", "Movimentações"] },
+      { label: "Produção", items: ["Pré-pesagens", "Produções"] },
+      { label: "Comercial", items: ["Saídas", "Precificação"] },
+      { label: "Cadastros", items: ["Produtos", "Fornecedores", "Receitas", "Modalidades de avaria"] },
+      { label: "Acesso", items: ["Usuários", "Papéis", "Permissões"] },
+    ]);
+  });
+
+  it("leaves out a group with nothing to open, and keeps the title of one with a single destination", () => {
+    const { container } = renderWithProviders(<AppShell>{null}</AppShell>, {
+      user: aCurrentUser({ permissions: ["SALES_READ", "LOSSES_UPDATE"] }),
+    });
+
+    expect(menuGroups()).toEqual([
+      { label: "Comercial", items: ["Saídas"] },
+      { label: "Cadastros", items: ["Modalidades de avaria"] },
+    ]);
+    expect(container.querySelectorAll('[data-slot="sidebar-separator"]')).toHaveLength(1);
+  });
+
+  it("draws a line between the groups only while folded, when their titles are gone", () => {
+    const { container } = renderWithProviders(<AppShell>{null}</AppShell>, {
+      user: aCurrentUser({ permissions: ["SALES_READ", "ACCESS_READ"] }),
+    });
+
+    expect(container.querySelector('[data-slot="sidebar-separator"]')).toHaveClass(
+      "hidden",
+      "group-data-[collapsible=icon]:block",
+      // Full width plus its margins would run past the menu's edge and scroll it sideways.
+      "data-horizontal:w-auto",
+    );
+  });
+
+  it("keeps every destination within reach while folded", () => {
+    const { container } = renderWithProviders(<AppShell>{null}</AppShell>, {
+      user: aCurrentUser({ permissions: ["SALES_READ", "ACCESS_READ"] }),
+    });
+
+    // A short window scrolls the icons rather than cut the last ones off, and only up and down: the
+    // invisible titles are wider than the folded menu.
+    const content = container.querySelector('[data-slot="sidebar-content"]');
+    expect(content).toHaveClass("group-data-[collapsible=icon]:overflow-y-auto");
+    expect(content).not.toHaveClass("group-data-[collapsible=icon]:overflow-auto");
+    // A folded title is invisible but still lies over the icon above it, and must not take its clicks.
+    expect(screen.getByText("Acesso")).toHaveClass("pointer-events-none");
   });
 });
 

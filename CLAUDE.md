@@ -22,6 +22,9 @@ o app Flutter continua consumindo a API REST em `/v1`, gerada em `openapi.json`.
 ## Regras locais
 
 - Regra de negócio vive no `service`, nunca no `route.ts` nem na action: os dois são adaptadores.
+- Antes de todo push, o CI roda localmente e passa inteiro: `npm run ci:local`, que o hook
+  `.husky/pre-push` dispara sozinho. Falhou, não sobe: conserte antes, nunca use `--no-verify`.
+  Mudou um passo em `.github/workflows/`: mude também o `ci:local`.
 - Toda rota declara `auth` explicitamente; nenhuma nasce pública por omissão.
 - Testes: `npm test` (web em jsdom + api, sem banco), `npm run test:integration` (Postgres em
   `TEST_DATABASE_URL`). Tela client testa com as actions simuladas via `vi.mock`; página server

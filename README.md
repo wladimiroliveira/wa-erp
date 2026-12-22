@@ -33,6 +33,7 @@ npm run dev
 | `npm test`                 | testes unitários                                                   |
 | `npm run test:integration` | testes contra o Postgres (`TEST_DATABASE_URL`)                     |
 | `npm run test:all`         | tudo                                                               |
+| `npm run ci:local`         | o mesmo que o CI; roda sozinho antes de todo push                  |
 | `npm run typecheck`        | checagem de tipos                                                  |
 | `npm run db:migrate:dev`   | cria e aplica migrações no banco de desenvolvimento                |
 | `npm run db:seed`          | cria o papel Owner e o primeiro usuário (`OWNER_*` no `.env`)      |

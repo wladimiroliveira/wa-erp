@@ -8,6 +8,11 @@ export function formatDateTime(iso: string): string {
   return `${DATE.format(moment)} ${TIME.format(moment)}`;
 }
 
+/** Writes an API timestamp's time of day in the operator's own timezone: `09:00`. */
+export function formatTimeOf(iso: string): string {
+  return TIME.format(new Date(iso));
+}
+
 /** Writes an API timestamp's day in the operator's own timezone: `02/10/2026`. */
 export function formatDateOf(iso: string): string {
   return DATE.format(new Date(iso));

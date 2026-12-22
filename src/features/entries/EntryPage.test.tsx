@@ -43,6 +43,10 @@ async function fillEntry({ quantity = "10", unitCost = "4", expiresAt = "" as st
   else if (expiresAt !== "") await userEvent.type(screen.getByLabelText("Validade"), expiresAt);
 }
 
+const history = () => within(screen.getByRole("region", { name: "Entradas lançadas" }));
+
+const recordedItem = async () => within((await history().findAllByRole("listitem"))[0]!);
+
 const submit = () => userEvent.click(screen.getByRole("button", { name: "Lançar entrada" }));
 
 beforeEach(() => {
@@ -67,18 +71,57 @@ describe("EntryPage", () => {
     expect(screen.queryByRole("button", { name: "Lançar entrada" })).not.toBeInTheDocument();
   });
 
-  it("refuses an entry with no product, a zero quantity, no cost and nothing said about the expiry", async () => {
+  it("says what each field misses once an empty entry is sent, and not before", async () => {
     renderPage();
 
     await screen.findByLabelText("Produto");
-    await userEvent.type(screen.getByLabelText("Quantidade"), "0");
+    expect(screen.queryByText("Escolha o produto.")).not.toBeInTheDocument();
     await submit();
 
     expect(await screen.findByText("Escolha o produto.")).toBeInTheDocument();
-    expect(screen.getByText("A quantidade deve ser maior que zero.")).toBeInTheDocument();
+    expect(screen.getByText("Informe a quantidade, com até 6 casas decimais.")).toBeInTheDocument();
     expect(screen.getByText("Informe o custo unitário, com até 6 casas decimais.")).toBeInTheDocument();
     expect(screen.getByText('Informe a validade ou marque "Sem data de validade".')).toBeInTheDocument();
     expect(createEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("lets go of what a field missed once it is given", async () => {
+    renderPage();
+    await submit();
+    await screen.findByText("Escolha o produto.");
+
+    await userEvent.selectOptions(screen.getByLabelText("Produto"), "Farinha de trigo (kg)");
+
+    await waitFor(() => expect(screen.queryByText("Escolha o produto.")).not.toBeInTheDocument());
+  });
+
+  it("refuses a zero quantity", async () => {
+    renderPage();
+    await fillEntry({ quantity: "0", expiresAt: null });
+    await submit();
+
+    expect(await screen.findByText("A quantidade deve ser maior que zero.")).toBeInTheDocument();
+    expect(createEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("shows every field from the start, those that wait for the product disabled and saying so", async () => {
+    renderPage();
+
+    for (const name of ["Embalagem", "Quantidade", "Custo unitário"]) {
+      expect(await screen.findByLabelText(name)).toBeDisabled();
+    }
+    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("Escolha o produto primeiro");
+    expect(screen.getByLabelText("Quantidade")).toHaveAttribute("placeholder", "Escolha o produto primeiro");
+    expect(screen.getByText("Entra no estoque")).toBeInTheDocument();
+  });
+
+  it("marks only what an entry cannot go without", async () => {
+    renderPage();
+
+    for (const name of ["Produto", "Quantidade", "Custo unitário", "Validade"]) {
+      expect(await screen.findByLabelText(name)).toBeRequired();
+    }
+    for (const name of ["Código de barras", "Fornecedor"]) expect(screen.getByLabelText(name)).not.toBeRequired();
   });
 
   it("shows the cost as money and the quantity in the product's unit, and sends plain decimals", async () => {
@@ -122,7 +165,7 @@ describe("EntryPage", () => {
 
     renderPage();
     await fillEntry({ quantity: "10,5", unitCost: "4,25", expiresAt: "2099-12-31" });
-    await userEvent.selectOptions(screen.getByLabelText("Fornecedor (opcional)"), "Moinho Santa Clara");
+    await userEvent.selectOptions(screen.getByLabelText("Fornecedor"), "Moinho Santa Clara");
     await submit();
 
     await waitFor(() =>
@@ -168,8 +211,10 @@ describe("EntryPage", () => {
     await fillEntry({ expiresAt: "2099-12-31" });
     await submit();
 
-    const result = within(await screen.findByRole("status"));
-    expect(result.getByText("Entrada lançada: 10,5 kg de Farinha de trigo.")).toBeInTheDocument();
+    const result = await recordedItem();
+    expect(result.getByText("Farinha de trigo")).toBeInTheDocument();
+    // Received, and what the lot holds.
+    expect(result.getAllByText("10,5 kg")).toHaveLength(2);
     expect(result.getByText("31/12/2099")).toBeInTheDocument();
     expect(result.getByText("Moinho Santa Clara")).toBeInTheDocument();
     expect(result.getByText("40,5 kg")).toBeInTheDocument();
@@ -184,9 +229,43 @@ describe("EntryPage", () => {
     await fillEntry({ expiresAt: null });
     await submit();
 
-    const result = within(await screen.findByRole("status"));
+    const result = await recordedItem();
     expect(result.getByText("Sem validade")).toBeInTheDocument();
     expect(result.getByText("—")).toBeInTheDocument();
+  });
+
+  it("keeps what was recorded since the screen opened, the newest first", async () => {
+    const names = ["Farinha de trigo", "Fermento"];
+    recordingEntries(() => {
+      const description = names.shift()!;
+      return { ok: true, data: anEntry({ id: description, product: { ...anEntry().product, description } }) };
+    });
+
+    renderPage();
+    expect(history().getByText("O que você lançar aparece aqui.")).toBeInTheDocument();
+    await fillEntry({ expiresAt: null });
+    await submit();
+    await recordedItem();
+    await fillEntry({ expiresAt: null });
+    await submit();
+
+    await waitFor(() => expect(history().getAllByRole("listitem")).toHaveLength(2));
+    const [first, second] = history().getAllByRole("listitem");
+    expect(first).toHaveTextContent("Fermento");
+    expect(second).toHaveTextContent("Farinha de trigo");
+  });
+
+  it("keeps the supplier for the next item off the same invoice", async () => {
+    recordingEntries(created);
+
+    renderPage();
+    await fillEntry({ expiresAt: null });
+    await userEvent.selectOptions(screen.getByLabelText("Fornecedor"), "Moinho Santa Clara");
+    await submit();
+
+    await recordedItem();
+    expect(screen.getByLabelText("Fornecedor")).toHaveValue(MILL.id);
+    expect(screen.getByLabelText("Produto")).toHaveValue("");
   });
 
   it("clears the form after an entry, ready for the next one", async () => {
@@ -196,7 +275,7 @@ describe("EntryPage", () => {
     await fillEntry({ expiresAt: null });
     await submit();
 
-    await screen.findByRole("status");
+    await recordedItem();
     expect(screen.getByLabelText("Produto")).toHaveValue("");
     expect(screen.getByLabelText("Quantidade")).toHaveValue("");
     expect(screen.getByLabelText("Custo unitário")).toHaveValue("");
@@ -241,7 +320,7 @@ describe("EntryPage", () => {
 
       const dialog = within(await screen.findByRole("alertdialog"));
       expect(dialog.getByText(/Farinha de trigo está com o estoque negativo em 3,5 kg/)).toBeInTheDocument();
-      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByText("O que você lançar aparece aqui.")).toBeInTheDocument();
     });
 
     it("records the entry over a zeroed balance when asked to", async () => {
@@ -252,7 +331,7 @@ describe("EntryPage", () => {
       await submit();
       await userEvent.click(await screen.findByRole("button", { name: "Zerar o saldo antes" }));
 
-      await screen.findByRole("status");
+      await recordedItem();
       expect(received[1]).toEqual({
         productSku: FLOUR.sku,
         quantity: "10",
@@ -271,7 +350,7 @@ describe("EntryPage", () => {
       await submit();
       await userEvent.click(await screen.findByRole("button", { name: "Descontar da entrada" }));
 
-      await screen.findByRole("status");
+      await recordedItem();
       expect(received[1]).toMatchObject({ deficit: "DISCOUNT" });
     });
 
@@ -404,13 +483,14 @@ describe("EntryPage, by packaging", () => {
     expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("MOÇA 380 g");
   });
 
-  it("asks for no packaging on a product that has none", async () => {
+  it("says a product has no packaging instead of hiding the field", async () => {
     renderStock();
 
     await userEvent.selectOptions(await screen.findByLabelText("Produto"), "Farinha de trigo (kg)");
 
-    expect(screen.queryByLabelText("Embalagem")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Quantidade")).toBeInTheDocument();
+    expect(screen.getByLabelText("Embalagem")).toBeDisabled();
+    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("Produto sem embalagem cadastrada");
+    expect(screen.getByLabelText("Quantidade")).toBeEnabled();
   });
 
   it("shows what the packagings amount to in the product's unit, as they are typed", async () => {
@@ -419,7 +499,7 @@ describe("EntryPage, by packaging", () => {
 
     await fillPackaged();
 
-    expect(screen.getByText("= 3,8 kg a R$ 11,84/kg")).toBeInTheDocument();
+    expect(screen.getByText("3,8 kg a R$ 11,84/kg")).toBeInTheDocument();
   });
 
   it("sends the packagings, their count and the price of one", async () => {
@@ -484,7 +564,7 @@ describe("EntryPage, by packaging", () => {
 
     await submit();
 
-    expect(await screen.findByRole("status")).toHaveTextContent("10 × MOÇA 380 g (3,8 kg)");
+    expect((await recordedItem()).getByText("10 × MOÇA 380 g (3,8 kg)")).toBeInTheDocument();
     expect(screen.getByLabelText("Código de barras")).toHaveFocus();
   });
 
@@ -501,7 +581,7 @@ describe("EntryPage, by packaging", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Zerar o saldo antes" }));
 
-    await screen.findByRole("status");
+    await recordedItem();
     expect(received[1]).toEqual({
       productSku: SUGAR.sku,
       packagingId: BAG.id,

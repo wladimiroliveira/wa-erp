@@ -2011,11 +2011,13 @@ describe("finishing a product with intermediates", () => {
 
       // Both hold the production, so one runs after the other and sees what it wrote: a damage after
       // the batch finds the item with a batch, a batch after the damage finds it waiting for a weighing.
-      expect([batch.statusCode, damage.statusCode].sort()).toEqual([201, 409]);
       if (batch.statusCode === 201) {
+        expect(damage.statusCode).toBe(409);
         expect(damage.json()).toEqual({ message: "The item already has batches." });
         expect(await testPrisma.productionItemDamage.count()).toBe(0);
       } else {
+        expect(damage.statusCode).toBe(200);
+        expect(batch.statusCode).toBe(409);
         expect(batch.json()).toEqual({ message: "The item waits for a new weighing." });
         expect(await testPrisma.productionItemBatch.count()).toBe(0);
       }

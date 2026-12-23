@@ -27,7 +27,7 @@ describe("receivingOptions", () => {
     const [can, , loose] = receivingOptions([SUGAR]);
 
     expect(can).toMatchObject({ product: "AÇÚCAR", brand: "MOÇA", weight: "380", unit: "g" });
-    expect(loose).toMatchObject({ product: "AÇÚCAR", brand: "Sem embalagem", weight: "—", unit: "kg" });
+    expect(loose).toMatchObject({ product: "AÇÚCAR", brand: "Sem embalagem", weight: "A granel", unit: "kg" });
   });
 
   it("offers no inactive product", () => {

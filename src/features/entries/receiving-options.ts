@@ -1,5 +1,5 @@
 import type { SearchOption } from "@/components/common/SearchCombobox";
-import { amountOf, NOTHING, packagingLabel } from "@/features/stock/stock-format";
+import { amountOf, packagingLabel } from "@/features/stock/stock-format";
 import type { Product } from "@/lib/api";
 import { unitLabel } from "@/lib/units";
 import { readableQuantity } from "@/shared/units";
@@ -11,7 +11,7 @@ export interface ReceivingOption extends SearchOption {
   packaging: string;
   product: string;
   brand: string;
-  /** What one packaging holds, in the unit that shows it best; nothing for a product received loose. */
+  /** What one packaging holds, in the unit that shows it best; "A granel" for a product received loose. */
   weight: string;
   unit: string;
 }
@@ -29,7 +29,7 @@ export function receivingOptions(products: Product[]): ReceivingOption[] {
         code: "",
         packaging: "",
         brand: "Sem embalagem",
-        weight: NOTHING,
+        weight: "A granel",
         unit: unitLabel(unit),
       };
 

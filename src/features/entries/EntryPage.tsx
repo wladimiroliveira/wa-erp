@@ -305,7 +305,7 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
                         : "Nenhum produto encontrado."
                     }
                     columns={RECEIVING_COLUMNS}
-                    gridClassName="grid-cols-[minmax(0,1fr)_7.25rem_2.5rem_3.25rem] sm:grid-cols-[7.5rem_minmax(0,1fr)_8rem_3.5rem_3.5rem]"
+                    gridClassName="grid-cols-[minmax(0,1fr)_7.25rem_4rem_3.25rem] sm:grid-cols-[7.5rem_minmax(0,1fr)_8rem_4rem_3.5rem]"
                     placeholder="Código de barras, descrição ou marca"
                     autoFocus
                   />

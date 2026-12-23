@@ -5,14 +5,21 @@ import { cn } from "@/lib/utils";
 /**
  * `fill` lets the table take the height its parent column leaves, scrolling its rows inside
  * itself so the rest of the screen stays put. The parent must be a flex column held to a height.
+ * Without `framed` it draws no box, for a parent that draws one around more than the table.
  */
-function Table({ className, fill = false, ...props }: React.ComponentProps<"table"> & { fill?: boolean }) {
+function Table({
+  className,
+  fill = false,
+  framed = true,
+  ...props
+}: React.ComponentProps<"table"> & { fill?: boolean; framed?: boolean }) {
   return (
     <div
       data-slot="table-container"
       data-fill={fill}
       className={cn(
-        "relative w-full overflow-auto rounded-xl border bg-card text-card-foreground shadow-xs",
+        "relative w-full overflow-auto",
+        framed && "rounded-xl border bg-card text-card-foreground shadow-xs",
         // The rows may stop short of the bottom, so the last one is closed off instead of left open.
         fill && "min-h-40 flex-1 [&_tbody_tr:last-child]:border-b",
       )}

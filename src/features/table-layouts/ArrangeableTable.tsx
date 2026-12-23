@@ -27,10 +27,12 @@ interface ArrangeableTableProps<Row> {
   columns: Column<Row>[];
   rows: Row[];
   rowKey: (row: Row) => string;
-  /** What a row is, to count them above the table: "1 produto", "2 produtos". */
+  /** What a row is, to count them at the foot of the table: "1 produto", "2 produtos". */
   rowNoun: { one: string; other: string };
-  /** Controls the screen offers over its rows, shown at the end of the row of the count. */
+  /** Controls the screen offers over its rows, shown above the headers. */
   actions?: ReactNode;
+  /** What the table says in the middle of it while it has no rows. It needs the height `fill` gives. */
+  empty?: string;
   fill?: boolean;
 }
 
@@ -61,6 +63,7 @@ export function ArrangeableTable<Row>({
   rowKey,
   rowNoun,
   actions,
+  empty,
   fill = false,
 }: ArrangeableTableProps<Row>) {
   const { saved, save, reset } = useTableLayout(tableKey);
@@ -216,103 +219,117 @@ export function ArrangeableTable<Row>({
   }
 
   return (
-    <div className={cn("flex flex-col gap-2", fill && "min-h-0 flex-1")}>
-      {/* As tall as the button, so the table does not shift when the button comes and goes. */}
-      <div className="flex h-6 items-center gap-2">
-        <p className="mr-auto text-sm text-muted-foreground">
-          {rows.length} {rows.length === 1 ? rowNoun.one : rowNoun.other}
-        </p>
-        {saved !== undefined ? (
-          <IconButton
-            label="Restaurar colunas"
-            hint="Restaurar a ordem e a largura originais das colunas"
-            onClick={reset}
-          >
-            <RotateCcwIcon aria-hidden="true" />
-          </IconButton>
-        ) : null}
+    <div
+      className={cn(
+        "flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs",
+        // Clipping its corners would let a crowded column squeeze it, cutting rows off.
+        fill ? "min-h-60 flex-1" : "shrink-0",
+      )}
+    >
+      <div className="flex min-h-10 items-center justify-end gap-2 border-b px-2 py-1.5">
+        {/* Locked rather than gone while there is nothing to restore, so that nothing moves. */}
+        <IconButton
+          label="Restaurar colunas"
+          hint="Restaurar a ordem e a largura originais das colunas"
+          disabled={saved === undefined}
+          onClick={reset}
+        >
+          <RotateCcwIcon aria-hidden="true" />
+        </IconButton>
         {actions}
       </div>
-      <Table
-        fill={fill}
-        style={
-          fixed
-            ? {
-                tableLayout: "fixed",
-                width: shown.reduce((total, column) => total + widthOf(column.key), 0),
-                minWidth: "100%",
-              }
-            : undefined
-        }
-      >
-        <TableHeader>
-          <TableRow>
-            {shown.map((column) => {
-              const index = order.indexOf(column.key);
-              const gap = dragging?.gap;
+      <div className={cn("relative", fill && "flex min-h-0 flex-1 flex-col")}>
+        <Table
+          fill={fill}
+          framed={false}
+          style={
+            fixed
+              ? {
+                  tableLayout: "fixed",
+                  width: shown.reduce((total, column) => total + widthOf(column.key), 0),
+                  minWidth: "100%",
+                }
+              : undefined
+          }
+        >
+          <TableHeader>
+            <TableRow>
+              {shown.map((column) => {
+                const index = order.indexOf(column.key);
+                const gap = dragging?.gap;
 
-              return (
-                <TableHead
-                  key={column.key}
-                  ref={(element) => {
-                    if (element === null) headers.current.delete(column.key);
-                    else headers.current.set(column.key, element);
-                  }}
-                  // Named by its title alone: the grip and the edge inside it are controls, not part of the name.
-                  aria-label={column.header}
-                  style={fixed && column.key !== filler ? { width: widthOf(column.key) } : undefined}
-                  className={cn(
-                    "relative",
-                    dragging?.key === column.key && "opacity-50",
-                    // Where the dragged column will land: a line on the near edge of the gap.
-                    gap != null && gap === index && "shadow-[inset_2px_0_0_var(--color-primary)]",
-                    gap != null &&
-                      gap === order.length &&
-                      index === order.length - 1 &&
-                      "shadow-[inset_-2px_0_0_var(--color-primary)]",
-                  )}
-                >
-                  <>
-                    {index === 0 ? edge(column, "start") : null}
-                    {/* The title clips itself; clipping the header instead would cut its handles in half. */}
-                    <div className="flex min-w-0 items-center gap-1">
-                      <button
-                        type="button"
-                        ref={(element) => {
-                          if (element === null) grips.current.delete(column.key);
-                          else grips.current.set(column.key, element);
-                        }}
-                        aria-label={`Mover coluna ${column.header}`}
-                        className="-ml-1 shrink-0 cursor-grab touch-none rounded-sm text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-                        onKeyDown={(event) => onGripKeyDown(column.key, event)}
-                        onPointerDown={(event) => onGripPointerDown(column.key, event)}
-                        onPointerMove={onGripPointerMove}
-                        onPointerUp={onGripPointerUp}
-                        onPointerCancel={() => setDragging(null)}
-                      >
-                        <GripVerticalIcon className="size-3.5" aria-hidden="true" />
-                      </button>
-                      <span className="truncate">{column.header}</span>
-                    </div>
-                    {edge(column, "end")}
-                  </>
-                </TableHead>
-              );
-            })}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow key={rowKey(row)}>
-              {shown.map((column) => (
-                <TableCell key={column.key} className={cn(fixed && "overflow-hidden text-ellipsis")}>
-                  {column.cell(row)}
-                </TableCell>
-              ))}
+                return (
+                  <TableHead
+                    key={column.key}
+                    ref={(element) => {
+                      if (element === null) headers.current.delete(column.key);
+                      else headers.current.set(column.key, element);
+                    }}
+                    // Named by its title alone: the grip and the edge inside it are controls, not part of the name.
+                    aria-label={column.header}
+                    style={fixed && column.key !== filler ? { width: widthOf(column.key) } : undefined}
+                    className={cn(
+                      "relative",
+                      dragging?.key === column.key && "opacity-50",
+                      // Where the dragged column will land: a line on the near edge of the gap.
+                      gap != null && gap === index && "shadow-[inset_2px_0_0_var(--color-primary)]",
+                      gap != null &&
+                        gap === order.length &&
+                        index === order.length - 1 &&
+                        "shadow-[inset_-2px_0_0_var(--color-primary)]",
+                    )}
+                  >
+                    <>
+                      {index === 0 ? edge(column, "start") : null}
+                      {/* The title clips itself; clipping the header instead would cut its handles in half. */}
+                      <div className="flex min-w-0 items-center gap-1">
+                        <button
+                          type="button"
+                          ref={(element) => {
+                            if (element === null) grips.current.delete(column.key);
+                            else grips.current.set(column.key, element);
+                          }}
+                          aria-label={`Mover coluna ${column.header}`}
+                          className="-ml-1 shrink-0 cursor-grab touch-none rounded-sm text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+                          onKeyDown={(event) => onGripKeyDown(column.key, event)}
+                          onPointerDown={(event) => onGripPointerDown(column.key, event)}
+                          onPointerMove={onGripPointerMove}
+                          onPointerUp={onGripPointerUp}
+                          onPointerCancel={() => setDragging(null)}
+                        >
+                          <GripVerticalIcon className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <span className="truncate">{column.header}</span>
+                      </div>
+                      {edge(column, "end")}
+                    </>
+                  </TableHead>
+                );
+              })}
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={rowKey(row)}>
+                {shown.map((column) => (
+                  <TableCell key={column.key} className={cn(fixed && "overflow-hidden text-ellipsis")}>
+                    {column.cell(row)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {/* Over what shows of the table, below its header: the columns may be wider than the screen. */}
+        {rows.length === 0 && empty !== undefined ? (
+          <p className="pointer-events-none absolute inset-x-0 top-9 bottom-0 grid place-items-center p-4 text-center text-sm text-muted-foreground">
+            {empty}
+          </p>
+        ) : null}
+      </div>
+      <p className="border-t px-4 py-2 text-sm text-muted-foreground">
+        {rows.length} {rows.length === 1 ? rowNoun.one : rowNoun.other}
+      </p>
     </div>
   );
 }

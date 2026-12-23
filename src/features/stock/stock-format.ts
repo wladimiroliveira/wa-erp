@@ -18,6 +18,13 @@ export function packagingOf(content: string, unit: MeasurementUnit): string {
   return quantityOf(readable.quantity, readable.unit);
 }
 
+/** What a packaging holds, its number apart from its unit, for a column each. */
+export function packagingParts(content: string, unit: MeasurementUnit): { weight: string; unit: string } {
+  const readable = readableQuantity(content, unit);
+
+  return { weight: formatDecimal(readable.quantity), unit: unitLabel(readable.unit) };
+}
+
 /** How a packaging is told apart from the others of its product: its brand, then its content, "MOÇA 395 g". */
 export function packagingLabel(brand: string, content: string, unit: MeasurementUnit): string {
   return `${brand} ${packagingOf(content, unit)}`;

@@ -104,12 +104,12 @@ describe("PreWeighingsListPage", () => {
     expect(screen.getByRole("link", { name: "Nova pré-pesagem" })).toHaveAttribute("href", "/pre-weighings/new");
   });
 
-  it("offers the registration as an icon link in the row of the count", () => {
+  it("offers the registration as an icon link above the table headers", () => {
     open(page(), ["PRODUCTION_READ", "PRODUCTION_CREATE", "CATALOG_READ"]);
 
     const create = screen.getByRole("link", { name: "Nova pré-pesagem" });
     expect(create).toHaveTextContent("");
-    expect(create.closest("div")).toContainElement(screen.getByText("1 pré-pesagem"));
+    expect(create.closest("div")).toContainElement(screen.getByRole("button", { name: "Restaurar colunas" }));
   });
 
   it("still offers the registration when the list is empty", () => {

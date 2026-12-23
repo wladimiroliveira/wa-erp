@@ -54,6 +54,10 @@ function renderFruits(columns: Column<Fruit>[] = COLUMNS) {
   );
 }
 
+/** Whether `first` comes before `second` on the screen. */
+const comesBefore = (first: HTMLElement, second: HTMLElement) =>
+  (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
 const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent);
 
 beforeEach(() => {
@@ -228,7 +232,7 @@ describe("ArrangeableTable", () => {
 
     expect(headers()).toEqual(["Nome", "Cor", "Preço", "Ações"]);
     expect(screen.getByRole("table")).not.toHaveStyle({ tableLayout: "fixed" });
-    expect(screen.queryByRole("button", { name: "Restaurar colunas" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restaurar colunas" })).toBeDisabled();
     await waitFor(() => expect(resetTableLayout).toHaveBeenCalledWith("fruits"));
   });
 
@@ -248,15 +252,15 @@ describe("ArrangeableTable", () => {
     expect(await screen.findByText("2 frutas")).toBeInTheDocument();
   });
 
-  it("counts a single row in the singular", async () => {
+  it("counts a single row in the singular, below the rows", async () => {
     savedLayouts([]);
 
     renderFruits();
 
-    expect(await screen.findByText("1 fruta")).toBeInTheDocument();
+    expect(comesBefore(screen.getByRole("table"), await screen.findByText("1 fruta"))).toBe(true);
   });
 
-  it("puts the columns back with an icon button beside the count, explained on hover", async () => {
+  it("puts the columns back with an icon button above the headers, explained on hover", async () => {
     savedLayouts([{ tableKey: "fruits", order: ["price", "name", "color", "actions"], widths: {} }]);
 
     renderFruits();
@@ -264,14 +268,14 @@ describe("ArrangeableTable", () => {
     const restore = await screen.findByRole("button", { name: "Restaurar colunas" });
     expect(restore).toHaveTextContent("");
     expect(restore.querySelector("svg")).not.toBeNull();
-    expect(restore.parentElement).toContainElement(screen.getByText("1 fruta"));
+    expect(comesBefore(restore, screen.getByRole("table"))).toBe(true);
 
     await userEvent.hover(restore);
 
     expect(await screen.findByText("Restaurar a ordem e a largura originais das colunas")).toBeInTheDocument();
   });
 
-  it("shows the actions it is given in the row of the count", async () => {
+  it("shows the actions it is given above the headers, beside the way back", async () => {
     savedLayouts([]);
 
     renderWithProviders(
@@ -286,16 +290,17 @@ describe("ArrangeableTable", () => {
     );
 
     const action = await screen.findByRole("button", { name: "Nova fruta" });
-    expect(action.closest("div")).toContainElement(screen.getByText("1 fruta"));
+    expect(action.closest("div")).toContainElement(screen.getByRole("button", { name: "Restaurar colunas" }));
+    expect(comesBefore(action, screen.getByRole("table"))).toBe(true);
   });
 
-  it("offers no way back when nothing was arranged", async () => {
+  it("locks the way back when nothing was arranged", async () => {
     savedLayouts([]);
 
     renderFruits();
 
     await screen.findByRole("cell", { name: "Maçã" });
-    expect(screen.queryByRole("button", { name: "Restaurar colunas" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restaurar colunas" })).toBeDisabled();
   });
 
   it("goes back to what the server holds when a change fails to save", async () => {

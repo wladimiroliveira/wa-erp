@@ -115,12 +115,12 @@ describe("ProductsListPage", () => {
     expect(screen.queryByRole("button", { name: "Novo produto" })).not.toBeInTheDocument();
   });
 
-  it("offers the registration as an icon button in the row of the count", async () => {
+  it("offers the registration as an icon button above the table headers", async () => {
     renderPage();
 
     const create = await screen.findByRole("button", { name: "Novo produto" });
     expect(create).toHaveTextContent("");
-    expect(create.closest("div")).toContainElement(screen.getByText("1 produto"));
+    expect(create.closest("div")).toContainElement(screen.getByRole("button", { name: "Restaurar colunas" }));
   });
 
   it("still offers the registration when the list is empty", async () => {

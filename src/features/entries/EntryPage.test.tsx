@@ -34,9 +34,12 @@ function recordingEntries(respond: (body: CreateEntryBody) => CreateEntryResult)
 
 const created = (): CreateEntryResult => ({ ok: true, data: anEntry() });
 
+// The history names its columns after some of the fields.
+const FIELD = { selector: "input, select" };
+
 /** Finds a product by typing and takes the option of that name. */
 async function choose(option: string, typed = option.split(" · ")[0]!) {
-  const field = await screen.findByLabelText("Produto");
+  const field = await screen.findByLabelText("Produto", FIELD);
   await userEvent.clear(field);
   await userEvent.type(field, typed);
   await userEvent.click(await screen.findByRole("option", { name: option }));
@@ -48,12 +51,25 @@ async function fillEntry({ quantity = "10", unitCost = "4", expiresAt = "" as st
   await userEvent.type(screen.getByLabelText("Custo unitário"), unitCost);
 
   if (expiresAt === null) await userEvent.click(screen.getByRole("checkbox", { name: "Sem data de validade" }));
-  else if (expiresAt !== "") await userEvent.type(screen.getByLabelText("Validade"), expiresAt);
+  else if (expiresAt !== "") await userEvent.type(screen.getByLabelText("Validade", FIELD), expiresAt);
 }
 
 const history = () => within(screen.getByRole("region", { name: "Entradas lançadas" }));
 
-const recordedItem = async () => within((await history().findAllByRole("listitem"))[0]!);
+/** The recorded entries, one row each, once there is any. */
+const recordedRows = async () => {
+  await waitFor(() => expect(history().queryByText("O que você lançar aparece aqui.")).not.toBeInTheDocument());
+
+  return history().getAllByRole("row").slice(1);
+};
+
+/** The newest recorded entry: what it shows under each column. */
+const recordedItem = async () => {
+  const headers = history().getAllByRole("columnheader");
+  const cells = within((await recordedRows())[0]!).getAllByRole("cell");
+
+  return Object.fromEntries(headers.map((header, index) => [header.textContent, cells[index]?.textContent]));
+};
 
 const submit = () => userEvent.click(screen.getByRole("button", { name: "Lançar entrada" }));
 
@@ -68,7 +84,7 @@ describe("EntryPage", () => {
       aProduct({ sku: "018f0000-0000-7000-8000-000000000021", description: "Fermento", isActive: false }),
     ]);
 
-    await userEvent.click(await screen.findByLabelText("Produto"));
+    await userEvent.click(await screen.findByLabelText("Produto", FIELD));
 
     expect(await screen.findByRole("option", { name: "Farinha de trigo · Sem embalagem (kg)" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Fermento/ })).not.toBeInTheDocument();
@@ -84,7 +100,7 @@ describe("EntryPage", () => {
   it("says what each field misses once an empty entry is sent, and not before", async () => {
     renderPage();
 
-    await screen.findByLabelText("Produto");
+    await screen.findByLabelText("Produto", FIELD);
     expect(screen.queryByText("Escolha o produto.")).not.toBeInTheDocument();
     await submit();
 
@@ -118,19 +134,28 @@ describe("EntryPage", () => {
     renderPage();
 
     for (const name of ["Quantidade", "Custo unitário"]) {
-      expect(await screen.findByLabelText(name)).toBeDisabled();
+      expect(await screen.findByLabelText(name, FIELD)).toBeDisabled();
     }
     expect(screen.getByLabelText("Quantidade")).toHaveAttribute("placeholder", "Escolha o produto primeiro");
     expect(screen.getByText("Entra no estoque")).toBeInTheDocument();
+  });
+
+  it("titles the form as it does the history beside it", async () => {
+    renderPage();
+
+    const form = within(await screen.findByRole("region", { name: "Nova entrada" }));
+    expect(form.getByRole("heading", { level: 2, name: "Nova entrada" })).toBeInTheDocument();
+    expect(form.getByRole("button", { name: "Lançar entrada" })).toBeInTheDocument();
+    expect(history().getByRole("heading", { level: 2, name: "Entradas lançadas" })).toBeInTheDocument();
   });
 
   it("marks only what an entry cannot go without", async () => {
     renderPage();
 
     for (const name of ["Produto", "Quantidade", "Custo unitário", "Validade"]) {
-      expect(await screen.findByLabelText(name)).toBeRequired();
+      expect(await screen.findByLabelText(name, FIELD)).toBeRequired();
     }
-    expect(screen.getByLabelText("Fornecedor")).not.toBeRequired();
+    expect(screen.getByLabelText("Fornecedor", FIELD)).not.toBeRequired();
   });
 
   it("shows the cost as money and the quantity in the product's unit, and sends plain decimals", async () => {
@@ -174,7 +199,7 @@ describe("EntryPage", () => {
 
     renderPage();
     await fillEntry({ quantity: "10,5", unitCost: "4,25", expiresAt: "2099-12-31" });
-    await userEvent.selectOptions(screen.getByLabelText("Fornecedor"), "Moinho Santa Clara");
+    await userEvent.selectOptions(screen.getByLabelText("Fornecedor", FIELD), "Moinho Santa Clara");
     await submit();
 
     await waitFor(() =>
@@ -201,8 +226,8 @@ describe("EntryPage", () => {
     await fillEntry({ expiresAt: "2099-12-31" });
     await userEvent.click(screen.getByRole("checkbox", { name: "Sem data de validade" }));
 
-    expect(screen.getByLabelText("Validade")).toBeDisabled();
-    expect(screen.getByLabelText("Validade")).toHaveValue("");
+    expect(screen.getByLabelText("Validade", FIELD)).toBeDisabled();
+    expect(screen.getByLabelText("Validade", FIELD)).toHaveValue("");
   });
 
   it("shows the lot that was opened and where the stock landed", async () => {
@@ -210,8 +235,9 @@ describe("EntryPage", () => {
       ok: true,
       data: anEntry({
         quantity: "10.5",
+        unitCost: "4.25",
         product: { sku: FLOUR.sku, description: "Farinha de trigo", unit: "KILOGRAM" },
-        lot: { id: "lot-1", expiresAt: "2099-12-31", supplier: MILL, quantity: "10.5", packaging: null },
+        lot: { id: "lot-1", expiresAt: "2099-12-31", supplier: MILL, quantity: "7", packaging: null },
         stock: { quantity: "40.5", lastEntryCost: "4.25", averageCost: "5.5" },
       }),
     }));
@@ -220,15 +246,21 @@ describe("EntryPage", () => {
     await fillEntry({ expiresAt: "2099-12-31" });
     await submit();
 
-    const result = await recordedItem();
-    expect(result.getByText("Farinha de trigo")).toBeInTheDocument();
-    // Received, and what the lot holds.
-    expect(result.getAllByText("10,5 kg")).toHaveLength(2);
-    expect(result.getByText("31/12/2099")).toBeInTheDocument();
-    expect(result.getByText("Moinho Santa Clara")).toBeInTheDocument();
-    expect(result.getByText("40,5 kg")).toBeInTheDocument();
-    expect(result.getByText("R$ 4,25/kg")).toBeInTheDocument();
-    expect(result.getByText("R$ 5,50/kg")).toBeInTheDocument();
+    expect(await recordedItem()).toEqual({
+      Hora: expect.stringMatching(/^\d{2}:\d{2}$/),
+      Produto: "Farinha de trigo",
+      Marca: "Sem embalagem",
+      Peso: "A granel",
+      Unidade: "kg",
+      Embalagens: "—",
+      Entrou: "10,5 kg",
+      Custo: "R$ 4,25/kg",
+      Validade: "31/12/2099",
+      Fornecedor: "Moinho Santa Clara",
+      "Saldo do lote": "7 kg",
+      "Estoque atual": "40,5 kg",
+      "Custo médio": "R$ 5,50/kg",
+    });
   });
 
   it("says the lot has no expiry and no supplier when it has none", async () => {
@@ -238,9 +270,7 @@ describe("EntryPage", () => {
     await fillEntry({ expiresAt: null });
     await submit();
 
-    const result = await recordedItem();
-    expect(result.getByText("Sem validade")).toBeInTheDocument();
-    expect(result.getByText("—")).toBeInTheDocument();
+    expect(await recordedItem()).toMatchObject({ Validade: "Sem validade", Fornecedor: "—" });
   });
 
   it("keeps what was recorded since the screen opened, the newest first", async () => {
@@ -252,14 +282,15 @@ describe("EntryPage", () => {
 
     renderPage();
     expect(history().getByText("O que você lançar aparece aqui.")).toBeInTheDocument();
+    expect(history().getByText("0 entradas")).toBeInTheDocument();
     await fillEntry({ expiresAt: null });
     await submit();
     await recordedItem();
     await fillEntry({ expiresAt: null });
     await submit();
 
-    await waitFor(() => expect(history().getAllByRole("listitem")).toHaveLength(2));
-    const [first, second] = history().getAllByRole("listitem");
+    await waitFor(async () => expect(await recordedRows()).toHaveLength(2));
+    const [first, second] = await recordedRows();
     expect(first).toHaveTextContent("Fermento");
     expect(second).toHaveTextContent("Farinha de trigo");
   });
@@ -269,12 +300,12 @@ describe("EntryPage", () => {
 
     renderPage();
     await fillEntry({ expiresAt: null });
-    await userEvent.selectOptions(screen.getByLabelText("Fornecedor"), "Moinho Santa Clara");
+    await userEvent.selectOptions(screen.getByLabelText("Fornecedor", FIELD), "Moinho Santa Clara");
     await submit();
 
     await recordedItem();
-    expect(screen.getByLabelText("Fornecedor")).toHaveValue(MILL.id);
-    expect(screen.getByLabelText("Produto")).toHaveValue("");
+    expect(screen.getByLabelText("Fornecedor", FIELD)).toHaveValue(MILL.id);
+    expect(screen.getByLabelText("Produto", FIELD)).toHaveValue("");
   });
 
   it("clears the form after an entry, ready for the next one", async () => {
@@ -285,7 +316,7 @@ describe("EntryPage", () => {
     await submit();
 
     await recordedItem();
-    expect(screen.getByLabelText("Produto")).toHaveValue("");
+    expect(screen.getByLabelText("Produto", FIELD)).toHaveValue("");
     expect(screen.getByLabelText("Quantidade")).toHaveValue("");
     expect(screen.getByLabelText("Custo unitário")).toHaveValue("");
     expect(screen.getByRole("checkbox", { name: "Sem data de validade" })).not.toBeChecked();
@@ -408,7 +439,7 @@ describe("EntryPage, by packaging", () => {
   const renderStock = () => renderPage([FLOUR, SUGAR, OIL]);
 
   const scan = async (gtin: string) => {
-    await userEvent.type(await screen.findByLabelText("Produto"), `${gtin}{Enter}`);
+    await userEvent.type(await screen.findByLabelText("Produto", FIELD), `${gtin}{Enter}`);
   };
 
   const fillPackaged = async ({ count = "10", price = "4,50" } = {}) => {
@@ -437,7 +468,7 @@ describe("EntryPage, by packaging", () => {
 
     await scan("7891000100103");
 
-    expect(screen.getByLabelText("Produto")).toHaveValue("AÇÚCAR · MOÇA 380 g");
+    expect(screen.getByLabelText("Produto", FIELD)).toHaveValue("AÇÚCAR · MOÇA 380 g");
     expect(screen.getByLabelText("Quantidade")).toHaveFocus();
     expect(createEntryMock).not.toHaveBeenCalled();
   });
@@ -454,13 +485,13 @@ describe("EntryPage, by packaging", () => {
     // A scanner types over whatever is selected.
     await userEvent.keyboard("7891000100103{Enter}");
 
-    expect(screen.getByLabelText("Produto")).toHaveValue("AÇÚCAR · MOÇA 380 g");
+    expect(screen.getByLabelText("Produto", FIELD)).toHaveValue("AÇÚCAR · MOÇA 380 g");
   });
 
   it("takes the first match with Enter or Tab, going on to the quantity", async () => {
     for (const key of ["{Enter}", "{Tab}"]) {
       const { unmount } = renderStock();
-      const field = await screen.findByLabelText("Produto");
+      const field = await screen.findByLabelText("Produto", FIELD);
       await userEvent.type(field, "acucar");
       await screen.findByRole("option", { name: "AÇÚCAR · MOÇA 380 g" });
       await userEvent.keyboard(key);
@@ -473,7 +504,7 @@ describe("EntryPage, by packaging", () => {
 
   it("takes the first match when the operator clicks elsewhere after typing", async () => {
     renderStock();
-    const field = await screen.findByLabelText("Produto");
+    const field = await screen.findByLabelText("Produto", FIELD);
     await userEvent.type(field, "óleo");
     await screen.findByRole("option", { name: "ÓLEO · MOÇA 900 mL" });
 
@@ -485,7 +516,7 @@ describe("EntryPage, by packaging", () => {
   it("puts the chosen product back when what was typed after it finds nothing", async () => {
     renderStock();
     await scan("7891000100103");
-    const field = screen.getByLabelText("Produto");
+    const field = screen.getByLabelText("Produto", FIELD);
     await userEvent.type(field, "xyz", { initialSelectionStart: 0, initialSelectionEnd: 99 });
     expect(await screen.findByText("Nenhum produto encontrado.")).toBeInTheDocument();
 
@@ -517,7 +548,7 @@ describe("EntryPage, by packaging", () => {
   it("offers the active packagings and the product's own unit, each with its barcode", async () => {
     renderStock();
 
-    await userEvent.type(await screen.findByLabelText("Produto"), "açúcar");
+    await userEvent.type(await screen.findByLabelText("Produto", FIELD), "açúcar");
 
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.getAttribute("aria-label"))).toEqual([
@@ -530,7 +561,7 @@ describe("EntryPage, by packaging", () => {
       expect(within(options[0]!).getByText(cell)).toBeInTheDocument();
     }
     for (const header of ["Código de barras", "Marca", "Peso", "Unidade"]) {
-      expect(screen.getByText(header)).toBeInTheDocument();
+      expect(within(screen.getByRole("listbox").parentElement!).getByText(header)).toBeInTheDocument();
     }
   });
 
@@ -596,7 +627,7 @@ describe("EntryPage, by packaging", () => {
     expect(createEntryMock).not.toHaveBeenCalled();
   });
 
-  it("shows the packagings in the summary and goes back to the product", async () => {
+  it("shows the packagings in the history and goes back to the product", async () => {
     recordingEntries(packagedEntry);
     renderStock();
     await scan("7891000100103");
@@ -604,8 +635,15 @@ describe("EntryPage, by packaging", () => {
 
     await submit();
 
-    expect((await recordedItem()).getByText("10 × MOÇA 380 g (3,8 kg)")).toBeInTheDocument();
-    expect(screen.getByLabelText("Produto")).toHaveFocus();
+    expect(await recordedItem()).toMatchObject({
+      Produto: "AÇÚCAR",
+      Marca: "MOÇA",
+      Peso: "380",
+      Unidade: "g",
+      Embalagens: "10",
+      Entrou: "3,8 kg",
+    });
+    expect(screen.getByLabelText("Produto", FIELD)).toHaveFocus();
   });
 
   it("keeps the packaged entry when it settles a negative balance", async () => {

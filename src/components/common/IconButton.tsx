@@ -9,6 +9,8 @@ type IconButtonProps = {
   /** What the tooltip says on hover; the label when it needs no more than that. */
   hint?: string;
   variant?: ComponentProps<typeof Button>["variant"];
+  /** Locks a button that has nothing to do now. */
+  disabled?: boolean;
   /** The icon. */
   children: ReactNode;
 } & (
@@ -18,13 +20,21 @@ type IconButtonProps = {
 );
 
 /** A small button that shows only an icon and explains itself in a tooltip. */
-export function IconButton({ label, hint = label, variant = "ghost", children, onClick, to }: IconButtonProps) {
+export function IconButton({
+  label,
+  hint = label,
+  variant = "ghost",
+  disabled,
+  children,
+  onClick,
+  to,
+}: IconButtonProps) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           to === undefined ? (
-            <Button type="button" variant={variant} size="icon-xs" aria-label={label} />
+            <Button type="button" variant={variant} size="icon-xs" aria-label={label} disabled={disabled} />
           ) : (
             <Link href={to} aria-label={label} className={buttonVariants({ variant, size: "icon-xs" })} />
           )

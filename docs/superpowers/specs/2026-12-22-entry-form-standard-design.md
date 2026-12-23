@@ -27,6 +27,16 @@ There is also no rule for where a form opens: a dialog, a side panel or a page.
   first submit; then each missing field shows its own message, which goes away once it is fixed.
 - One column, in titled blocks; only fields read together sit side by side. One column on a phone.
 
+### Choosing a product
+
+- Barcode, product and packaging are **one field**, typed into or read into by a scanner, after the
+  `ProductSearch` of ghs-erp-web. Each option is a product in one way it is received: a packaging, or loose.
+- Digits find by the start of the barcode; words find by description, brand or content, whatever the
+  case and the accents. Each option is one line: barcode, product, brand, weight and unit, a
+  column each. Manufactured products are left out: a production puts them in stock. A phone leaves the barcode column out.
+- Enter and Tab take the highlighted option and go on to the quantity. Leaving after typing takes it too.
+- What matches nothing says so; Enter then selects the text, so that the next reading replaces it.
+
 ### Where a form opens
 
 - **Records made in a row open on a page**: form on the left, history on the right (below it on a
@@ -66,6 +76,7 @@ error appearing. Nothing moves for whoever asked the system for reduced motion.
 - `FormSection`: a titled block of fields.
 - `RecordingLayout`: form beside history.
 - `SessionHistory`: the list of what was recorded.
+- `SearchCombobox`: the choice field that is typed into.
 
 ## Deliveries
 

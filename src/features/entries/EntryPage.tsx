@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useMemo, useState } from "react";
+import { useController, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { z } from "zod";
 import { FieldError, FieldPair, FormField, FormSection } from "@/components/common/FormField";
 import { RecordingLayout } from "@/components/common/RecordingLayout";
+import { SearchCombobox, type SearchColumn } from "@/components/common/SearchCombobox";
 import { SessionHistory, type HistoryItem } from "@/components/common/SessionHistory";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,7 +17,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { DeficitDialog } from "@/features/entries/DeficitDialog";
 import { createEntry, type CreateEntryResult } from "@/features/entries/actions";
-import { findByGtin } from "@/features/entries/barcode";
+import { matchesTyped, receivingOptions, type ReceivingOption } from "@/features/entries/receiving-options";
 import { ENTRY_REFUSALS, MAX_PACKAGE_COUNT } from "@/server/modules/entries/entries.schemas";
 import { packagingLabel, quantityOf, unitCostOf } from "@/features/stock/stock-format";
 import type { CreateEntryBody, Entry, Product, Supplier } from "@/lib/api";
@@ -27,20 +28,14 @@ import { unitLabel } from "@/lib/units";
 import { PageTitle } from "@/components/layout/PageTitle";
 import { packagedQuantity, packageUnitCost } from "@/shared/packaging-entry";
 
-/** What the packaging select holds when the entry is in the product's own unit. */
-const LOOSE = "LOOSE";
-
-const isPackaged = (packaging: string) => packaging !== "" && packaging !== LOOSE;
-
 const isCount = (typed: string) => /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= MAX_PACKAGE_COUNT;
 
 const isPrice = (typed: string) => isDecimalInput(typed) && /^\d+(\.\d{1,2})?$/.test(toApiDecimal(typed));
 
 const entryFormSchema = z
   .object({
-    barcode: z.string(),
     productSku: z.string().min(1, "Escolha o produto."),
-    // A packaging id, LOOSE, or empty for a product that has no packaging.
+    // A packaging id, or empty for an entry in the product's own unit.
     packaging: z.string(),
     quantity: z.string(),
     unitCost: z.string(),
@@ -54,7 +49,7 @@ const entryFormSchema = z
   .superRefine((entry, context) => {
     const issue = (path: string, message: string) => context.addIssue({ code: "custom", path: [path], message });
 
-    if (isPackaged(entry.packaging)) {
+    if (entry.packaging !== "") {
       if (!isCount(entry.packageCount))
         issue("packageCount", "Informe um número inteiro de embalagens, de 1 a 99.999.");
       if (!isPrice(entry.packagePrice)) issue("packagePrice", "Informe o preço com até 2 casas decimais.");
@@ -79,7 +74,6 @@ const entryFormSchema = z
 type EntryForm = z.infer<typeof entryFormSchema>;
 
 const EMPTY_FORM: EntryForm = {
-  barcode: "",
   productSku: "",
   packaging: "",
   quantity: "",
@@ -111,7 +105,7 @@ function toBody(values: EntryForm): CreateEntryBody {
     ...(values.supplierId === "" ? {} : { supplierId: values.supplierId }),
   };
 
-  if (isPackaged(values.packaging)) {
+  if (values.packaging !== "") {
     return {
       ...common,
       packagingId: values.packaging,
@@ -122,10 +116,6 @@ function toBody(values: EntryForm): CreateEntryBody {
 
   return { ...common, quantity: toApiDecimal(values.quantity), unitCost: toApiDecimal(values.unitCost) };
 }
-
-/** The packaging a product is received in unless the operator says otherwise: its first active one. */
-const defaultPackagingOf = (product: Product | undefined) =>
-  product === undefined ? "" : (product.packagings.find(({ isActive }) => isActive)?.id ?? "");
 
 /** What the recorded entry amounts to: "10 × 380 g (3,8 kg)" when it came in packagings. */
 function receivedOf({ quantity, product, lot }: Entry): string {
@@ -157,6 +147,19 @@ function historyItemOf(entry: Entry): HistoryItem {
   };
 }
 
+const RECEIVING_COLUMNS: readonly SearchColumn<ReceivingOption>[] = [
+  // Left out on a phone, for the product to fit: the barcode still finds it.
+  {
+    header: "Código de barras",
+    cell: ({ code }) => (code === "" ? "—" : code),
+    className: "text-muted-foreground tabular-nums max-sm:hidden",
+  },
+  { header: "Produto", cell: ({ product }) => product },
+  { header: "Marca", cell: ({ brand }) => brand },
+  { header: "Peso", cell: ({ weight }) => weight, className: "text-right tabular-nums" },
+  { header: "Unidade", cell: ({ unit }) => unit },
+];
+
 const PRODUCT_FIRST = "Escolha o produto primeiro";
 
 /** The 409 that carries `deficit` is the negative balance waiting to be settled, not a refusal. */
@@ -177,9 +180,8 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
   const [saving, setSaving] = useState(false);
   const [recorded, setRecorded] = useState<Entry[]>([]);
   const [unsettled, setUnsettled] = useState<{ body: CreateEntryBody; deficit: string } | null>(null);
-  const [unknownBarcode, setUnknownBarcode] = useState(false);
-  // The field to focus once it can be: the count takes the quantity's place only after a barcode chose a packaging.
-  const [focusNext, setFocusNext] = useState<"barcode" | "packageCount" | null>(null);
+  // The field to focus once it can be: the quantity waits for a product, and is another field for a packaging.
+  const [focusNext, setFocusNext] = useState<"productSku" | "packageCount" | "quantity" | null>(null);
 
   const form = useForm<EntryForm>({ resolver: zodResolver(entryFormSchema), defaultValues: EMPTY_FORM });
   const noExpiry = form.watch("noExpiry");
@@ -202,7 +204,7 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
         // The next item most likely comes off the same invoice.
         form.reset({ ...EMPTY_FORM, supplierId: body.supplierId ?? "" });
         // Ready for the next item off the invoice.
-        setFocusNext("barcode");
+        setFocusNext("productSku");
         return;
       }
 
@@ -223,10 +225,10 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
 
   // An inactive product is refused by the server, so it is never offered.
   const active = products.filter((product) => product.isActive);
+  const options = useMemo(() => receivingOptions(products), [products]);
   const chosen = active.find(({ sku }) => sku === chosenSku);
   const chosenUnit = chosen === undefined ? undefined : unitLabel(chosen.unit);
-  const offered = chosen?.packagings.filter(({ isActive }) => isActive) ?? [];
-  const chosenPackaging = offered.find(({ id }) => id === packaging);
+  const chosenPackaging = chosen?.packagings.find(({ id }) => id === packaging);
 
   const waitsForProduct = chosen === undefined ? PRODUCT_FIRST : undefined;
 
@@ -252,22 +254,11 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
     return `${quantityOf(toApiDecimal(quantity), chosen.unit)} a ${unitCostOf(toApiDecimal(unitCost), chosen.unit)}`;
   }
 
-  // A read code chooses the product and its packaging; an unknown one changes nothing.
-  function readBarcode(): void {
-    const read = form.getValues("barcode").trim();
+  function receive(option: ReceivingOption | null, { onward }: { onward: boolean }): void {
+    form.setValue("productSku", option?.sku ?? "", { shouldValidate: form.formState.isSubmitted });
+    form.setValue("packaging", option?.packaging ?? "");
 
-    if (read === "") return;
-
-    const found = findByGtin(active, read);
-
-    setUnknownBarcode(found === null);
-
-    if (found === null) return;
-
-    form.setValue("productSku", found.product.sku, { shouldValidate: form.formState.isSubmitted });
-    form.setValue("packaging", found.packaging.id);
-    form.setValue("barcode", "");
-    setFocusNext("packageCount");
+    if (option !== null && onward) setFocusNext(option.packaging === "" ? "quantity" : "packageCount");
   }
 
   useEffect(() => {
@@ -277,8 +268,7 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
     setFocusNext(null);
   }, [focusNext, form]);
 
-  const product = form.register("productSku");
-  const barcode = form.register("barcode");
+  const { field: productField } = useController({ control: form.control, name: "productSku" });
   const owing = active.find((product) => product.sku === unsettled?.body.productSku);
 
   const { errors } = form.formState;
@@ -287,8 +277,8 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
     <>
       <PageTitle>Entradas</PageTitle>
 
-      {active.length === 0 ? (
-        <p>Nenhum produto ativo cadastrado.</p>
+      {options.length === 0 ? (
+        <p>Nenhuma mercadoria ativa cadastrada.</p>
       ) : (
         <RecordingLayout
           form={
@@ -300,89 +290,27 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
               className="flex flex-col gap-8"
               noValidate
             >
-              <FormSection title="Produto">
-                <FormField
-                  id="entry-barcode"
-                  label="Código de barras"
-                  error={unknownBarcode ? "Código não cadastrado em nenhuma embalagem ativa." : undefined}
-                >
-                  {(control) => (
-                    <NumericInput
-                      {...control}
-                      format="digits"
-                      maxLength={14}
-                      autoFocus
-                      {...barcode}
-                      // What was said of the last code is about that code: typing another lets it go.
-                      onChange={(event) => {
-                        setUnknownBarcode(false);
-                        return barcode.onChange(event);
-                      }}
-                      onBlur={(event) => {
-                        readBarcode();
-                        return barcode.onBlur(event);
-                      }}
-                      // A scanner ends each code with Enter: it reads the code, it never sends the form.
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-
-                        event.preventDefault();
-                        readBarcode();
-                      }}
-                    />
-                  )}
-                </FormField>
-
-                <FormField id="entry-product" label="Produto" required error={errors.productSku?.message}>
-                  {(control) => (
-                    <NativeSelect
-                      {...control}
-                      {...product}
-                      // Another product is received in its own packagings, never in the previous one's.
-                      onChange={(event) => {
-                        form.setValue(
-                          "packaging",
-                          defaultPackagingOf(active.find(({ sku }) => sku === event.target.value)),
-                        );
-                        return product.onChange(event);
-                      }}
-                    >
-                      <option value="">Selecione um produto</option>
-                      {active.map((product) => (
-                        <option key={product.sku} value={product.sku}>
-                          {product.description} ({unitLabel(product.unit)})
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  )}
-                </FormField>
-
-                <FormField
-                  id="entry-packaging"
-                  label="Embalagem"
-                  disabledReason={
-                    waitsForProduct ?? (offered.length === 0 ? "Produto sem embalagem cadastrada" : undefined)
-                  }
-                >
-                  {({ placeholder, ...control }) =>
-                    chosen === undefined || offered.length === 0 ? (
-                      <NativeSelect key="none" {...control}>
-                        <option value="">{placeholder}</option>
-                      </NativeSelect>
-                    ) : (
-                      // Mounted again for each product, so that it takes the packaging chosen for it.
-                      <NativeSelect key={chosenSku} {...control} {...form.register("packaging")}>
-                        {offered.map(({ id, brand, content }) => (
-                          <option key={id} value={id}>
-                            {packagingLabel(brand, content, chosen.unit)}
-                          </option>
-                        ))}
-                        <option value={LOOSE}>Sem embalagem ({chosenUnit})</option>
-                      </NativeSelect>
-                    )
-                  }
-                </FormField>
-              </FormSection>
+              <FormField id="entry-product" label="Produto" required error={errors.productSku?.message}>
+                {(control) => (
+                  <SearchCombobox
+                    control={control}
+                    inputRef={productField.ref}
+                    options={options}
+                    value={chosen === undefined ? "" : `${chosenSku}:${packaging}`}
+                    onChoose={receive}
+                    matches={matchesTyped}
+                    emptyMessage={(typed) =>
+                      /^\d+$/.test(typed.trim())
+                        ? "Código não cadastrado em nenhuma embalagem ativa."
+                        : "Nenhum produto encontrado."
+                    }
+                    columns={RECEIVING_COLUMNS}
+                    gridClassName="grid-cols-[minmax(0,1fr)_7.25rem_2.5rem_3.25rem] sm:grid-cols-[7.5rem_minmax(0,1fr)_8rem_3.5rem_3.5rem]"
+                    placeholder="Código de barras, descrição ou marca"
+                    autoFocus
+                  />
+                )}
+              </FormField>
 
               <FormSection title="Quantidade e custo">
                 {/* Both ways of receiving take the same places; the keys keep what is typed for one out of the other. */}

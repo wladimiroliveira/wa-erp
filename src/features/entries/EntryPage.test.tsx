@@ -34,8 +34,16 @@ function recordingEntries(respond: (body: CreateEntryBody) => CreateEntryResult)
 
 const created = (): CreateEntryResult => ({ ok: true, data: anEntry() });
 
+/** Finds a product by typing and takes the option of that name. */
+async function choose(option: string, typed = option.split(" · ")[0]!) {
+  const field = await screen.findByLabelText("Produto");
+  await userEvent.clear(field);
+  await userEvent.type(field, typed);
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
 async function fillEntry({ quantity = "10", unitCost = "4", expiresAt = "" as string | null } = {}) {
-  await userEvent.selectOptions(await screen.findByLabelText("Produto"), "Farinha de trigo (kg)");
+  await choose("Farinha de trigo · Sem embalagem (kg)");
   await userEvent.type(screen.getByLabelText("Quantidade"), quantity);
   await userEvent.type(screen.getByLabelText("Custo unitário"), unitCost);
 
@@ -60,14 +68,16 @@ describe("EntryPage", () => {
       aProduct({ sku: "018f0000-0000-7000-8000-000000000021", description: "Fermento", isActive: false }),
     ]);
 
-    expect(await screen.findByRole("option", { name: "Farinha de trigo (kg)" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByLabelText("Produto"));
+
+    expect(await screen.findByRole("option", { name: "Farinha de trigo · Sem embalagem (kg)" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Fermento/ })).not.toBeInTheDocument();
   });
 
-  it("says there is nothing to receive when no product is active", async () => {
-    renderPage([]);
+  it("says there is nothing to receive when no merchandise is active", async () => {
+    renderPage([aProduct({ description: "Pão francês", kind: "MANUFACTURED" })]);
 
-    expect(await screen.findByText("Nenhum produto ativo cadastrado.")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma mercadoria ativa cadastrada.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lançar entrada" })).not.toBeInTheDocument();
   });
 
@@ -90,7 +100,7 @@ describe("EntryPage", () => {
     await submit();
     await screen.findByText("Escolha o produto.");
 
-    await userEvent.selectOptions(screen.getByLabelText("Produto"), "Farinha de trigo (kg)");
+    await choose("Farinha de trigo · Sem embalagem (kg)");
 
     await waitFor(() => expect(screen.queryByText("Escolha o produto.")).not.toBeInTheDocument());
   });
@@ -107,10 +117,9 @@ describe("EntryPage", () => {
   it("shows every field from the start, those that wait for the product disabled and saying so", async () => {
     renderPage();
 
-    for (const name of ["Embalagem", "Quantidade", "Custo unitário"]) {
+    for (const name of ["Quantidade", "Custo unitário"]) {
       expect(await screen.findByLabelText(name)).toBeDisabled();
     }
-    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("Escolha o produto primeiro");
     expect(screen.getByLabelText("Quantidade")).toHaveAttribute("placeholder", "Escolha o produto primeiro");
     expect(screen.getByText("Entra no estoque")).toBeInTheDocument();
   });
@@ -121,7 +130,7 @@ describe("EntryPage", () => {
     for (const name of ["Produto", "Quantidade", "Custo unitário", "Validade"]) {
       expect(await screen.findByLabelText(name)).toBeRequired();
     }
-    for (const name of ["Código de barras", "Fornecedor"]) expect(screen.getByLabelText(name)).not.toBeRequired();
+    expect(screen.getByLabelText("Fornecedor")).not.toBeRequired();
   });
 
   it("shows the cost as money and the quantity in the product's unit, and sends plain decimals", async () => {
@@ -399,7 +408,7 @@ describe("EntryPage, by packaging", () => {
   const renderStock = () => renderPage([FLOUR, SUGAR, OIL]);
 
   const scan = async (gtin: string) => {
-    await userEvent.type(await screen.findByLabelText("Código de barras"), `${gtin}{Enter}`);
+    await userEvent.type(await screen.findByLabelText("Produto"), `${gtin}{Enter}`);
   };
 
   const fillPackaged = async ({ count = "10", price = "4,50" } = {}) => {
@@ -428,29 +437,61 @@ describe("EntryPage, by packaging", () => {
 
     await scan("7891000100103");
 
-    expect(screen.getByLabelText("Produto")).toHaveValue(SUGAR.sku);
-    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("MOÇA 380 g");
+    expect(screen.getByLabelText("Produto")).toHaveValue("AÇÚCAR · MOÇA 380 g");
     expect(screen.getByLabelText("Quantidade")).toHaveFocus();
     expect(createEntryMock).not.toHaveBeenCalled();
   });
 
-  it("says when a barcode is on no active packaging, and changes nothing", async () => {
+  it("says when a barcode is on no active packaging, and lets the next reading replace it", async () => {
     renderStock();
 
     await scan("0000000000000");
 
     expect(await screen.findByText("Código não cadastrado em nenhuma embalagem ativa.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Produto")).toHaveValue("");
+    expect(createEntryMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("Escolha o produto.")).not.toBeInTheDocument();
+
+    // A scanner types over whatever is selected.
+    await userEvent.keyboard("7891000100103{Enter}");
+
+    expect(screen.getByLabelText("Produto")).toHaveValue("AÇÚCAR · MOÇA 380 g");
   });
 
-  it("lets go of the unknown-code message as soon as another code is typed", async () => {
+  it("takes the first match with Enter or Tab, going on to the quantity", async () => {
+    for (const key of ["{Enter}", "{Tab}"]) {
+      const { unmount } = renderStock();
+      const field = await screen.findByLabelText("Produto");
+      await userEvent.type(field, "acucar");
+      await screen.findByRole("option", { name: "AÇÚCAR · MOÇA 380 g" });
+      await userEvent.keyboard(key);
+
+      expect(field).toHaveValue("AÇÚCAR · MOÇA 380 g");
+      expect(screen.getByLabelText("Quantidade")).toHaveFocus();
+      unmount();
+    }
+  });
+
+  it("takes the first match when the operator clicks elsewhere after typing", async () => {
     renderStock();
+    const field = await screen.findByLabelText("Produto");
+    await userEvent.type(field, "óleo");
+    await screen.findByRole("option", { name: "ÓLEO · MOÇA 900 mL" });
 
-    await scan("0000000000000");
-    await screen.findByText("Código não cadastrado em nenhuma embalagem ativa.");
-    await userEvent.type(screen.getByLabelText("Código de barras"), "7");
+    await userEvent.click(screen.getByText("Entradas lançadas"));
 
-    expect(screen.queryByText("Código não cadastrado em nenhuma embalagem ativa.")).not.toBeInTheDocument();
+    await waitFor(() => expect(field).toHaveValue("ÓLEO · MOÇA 900 mL"));
+  });
+
+  it("puts the chosen product back when what was typed after it finds nothing", async () => {
+    renderStock();
+    await scan("7891000100103");
+    const field = screen.getByLabelText("Produto");
+    await userEvent.type(field, "xyz", { initialSelectionStart: 0, initialSelectionEnd: 99 });
+    expect(await screen.findByText("Nenhum produto encontrado.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Entradas lançadas"));
+
+    await waitFor(() => expect(field).toHaveValue("AÇÚCAR · MOÇA 380 g"));
   });
 
   it.each([
@@ -473,24 +514,24 @@ describe("EntryPage, by packaging", () => {
     expect(await screen.findByText(shown)).toBeInTheDocument();
   });
 
-  it("offers the active packagings and the product's own unit, the first packaging chosen", async () => {
+  it("offers the active packagings and the product's own unit, each with its barcode", async () => {
     renderStock();
 
-    await userEvent.selectOptions(await screen.findByLabelText("Produto"), "AÇÚCAR (kg)");
+    await userEvent.type(await screen.findByLabelText("Produto"), "açúcar");
 
-    const options = within(screen.getByLabelText("Embalagem")).getAllByRole("option");
-    expect(options.map((option) => option.textContent)).toEqual(["MOÇA 380 g", "ITALAC 1 kg", "Sem embalagem (kg)"]);
-    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("MOÇA 380 g");
-  });
-
-  it("says a product has no packaging instead of hiding the field", async () => {
-    renderStock();
-
-    await userEvent.selectOptions(await screen.findByLabelText("Produto"), "Farinha de trigo (kg)");
-
-    expect(screen.getByLabelText("Embalagem")).toBeDisabled();
-    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("Produto sem embalagem cadastrada");
-    expect(screen.getByLabelText("Quantidade")).toBeEnabled();
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual([
+      "AÇÚCAR · MOÇA 380 g",
+      "AÇÚCAR · ITALAC 1 kg",
+      "AÇÚCAR · Sem embalagem (kg)",
+    ]);
+    // One line: a column for each.
+    for (const cell of ["7891000100103", "AÇÚCAR", "MOÇA", "380", "g"]) {
+      expect(within(options[0]!).getByText(cell)).toBeInTheDocument();
+    }
+    for (const header of ["Código de barras", "Marca", "Peso", "Unidade"]) {
+      expect(screen.getByText(header)).toBeInTheDocument();
+    }
   });
 
   it("shows what the packagings amount to in the product's unit, as they are typed", async () => {
@@ -520,8 +561,7 @@ describe("EntryPage, by packaging", () => {
   it("sends a loose entry when the product's own unit is chosen", async () => {
     const received = recordingEntries(created);
     renderStock();
-    await userEvent.selectOptions(await screen.findByLabelText("Produto"), "AÇÚCAR (kg)");
-    await userEvent.selectOptions(screen.getByLabelText("Embalagem"), "Sem embalagem (kg)");
+    await choose("AÇÚCAR · Sem embalagem (kg)");
     await userEvent.type(screen.getByLabelText("Quantidade"), "2,5");
     await userEvent.type(screen.getByLabelText("Custo unitário"), "4");
     await userEvent.click(screen.getByRole("checkbox", { name: "Sem data de validade" }));
@@ -556,7 +596,7 @@ describe("EntryPage, by packaging", () => {
     expect(createEntryMock).not.toHaveBeenCalled();
   });
 
-  it("shows the packagings in the summary and goes back to the barcode", async () => {
+  it("shows the packagings in the summary and goes back to the product", async () => {
     recordingEntries(packagedEntry);
     renderStock();
     await scan("7891000100103");
@@ -565,7 +605,7 @@ describe("EntryPage, by packaging", () => {
     await submit();
 
     expect((await recordedItem()).getByText("10 × MOÇA 380 g (3,8 kg)")).toBeInTheDocument();
-    expect(screen.getByLabelText("Código de barras")).toHaveFocus();
+    expect(screen.getByLabelText("Produto")).toHaveFocus();
   });
 
   it("keeps the packaged entry when it settles a negative balance", async () => {
@@ -592,20 +632,11 @@ describe("EntryPage, by packaging", () => {
     });
   });
 
-  it("chooses the new product's packaging when the product changes after a barcode", async () => {
-    renderStock();
-    await scan("7891000100103");
-
-    await userEvent.selectOptions(screen.getByLabelText("Produto"), "ÓLEO (L)");
-
-    expect(screen.getByLabelText("Embalagem")).toHaveDisplayValue("MOÇA 900 mL");
-  });
-
   it("sends the new product's packaging when the product changes after a barcode", async () => {
     const received = recordingEntries(packagedEntry);
     renderStock();
     await scan("7891000100103");
-    await userEvent.selectOptions(screen.getByLabelText("Produto"), "ÓLEO (L)");
+    await choose("ÓLEO · MOÇA 900 mL");
     await fillPackaged({ count: "2", price: "9" });
 
     await submit();

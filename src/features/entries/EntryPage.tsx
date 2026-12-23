@@ -8,7 +8,7 @@ import { z } from "zod";
 import { FieldError, FieldPair, FormField, FormSection } from "@/components/common/FormField";
 import { RecordingLayout } from "@/components/common/RecordingLayout";
 import { SearchCombobox, type SearchColumn } from "@/components/common/SearchCombobox";
-import { SessionHistory, type HistoryItem } from "@/components/common/SessionHistory";
+import { SessionHistory } from "@/components/common/SessionHistory";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -17,11 +17,12 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { DeficitDialog } from "@/features/entries/DeficitDialog";
 import { createEntry, type CreateEntryResult } from "@/features/entries/actions";
+import { ENTRY_COLUMNS } from "@/features/entries/entry-history";
 import { matchesTyped, receivingOptions, type ReceivingOption } from "@/features/entries/receiving-options";
 import { ENTRY_REFUSALS, MAX_PACKAGE_COUNT } from "@/server/modules/entries/entries.schemas";
-import { packagingLabel, quantityOf, unitCostOf } from "@/features/stock/stock-format";
+import { quantityOf, unitCostOf } from "@/features/stock/stock-format";
 import type { CreateEntryBody, Entry, Product, Supplier } from "@/lib/api";
-import { formatDate, formatTimeOf, todayIso } from "@/lib/dates";
+import { todayIso } from "@/lib/dates";
 import { formatDecimal, isDecimalInput, toApiDecimal } from "@/lib/decimal";
 import { messageForFailure } from "@/lib/form-errors";
 import { unitLabel } from "@/lib/units";
@@ -115,36 +116,6 @@ function toBody(values: EntryForm): CreateEntryBody {
   }
 
   return { ...common, quantity: toApiDecimal(values.quantity), unitCost: toApiDecimal(values.unitCost) };
-}
-
-/** What the recorded entry amounts to: "10 × 380 g (3,8 kg)" when it came in packagings. */
-function receivedOf({ quantity, product, lot }: Entry): string {
-  const total = quantityOf(quantity, product.unit);
-
-  if (lot.packaging === null) return total;
-
-  return `${lot.packaging.count} × ${packagingLabel(lot.packaging.brand, lot.packaging.content, product.unit)} (${total})`;
-}
-
-/** The recorded entry as the history lists it, opening to where it left the lot and the stock. */
-function historyItemOf(entry: Entry): HistoryItem {
-  const { product, lot, stock } = entry;
-
-  return {
-    id: entry.id,
-    title: product.description,
-    time: formatTimeOf(entry.createdAt),
-    summary: receivedOf(entry),
-    note: `Custo ${unitCostOf(entry.unitCost, product.unit)}`,
-    details: [
-      ["Validade do lote", lot.expiresAt === null ? "Sem validade" : formatDate(lot.expiresAt)],
-      ["Fornecedor", lot.supplier?.name ?? "—"],
-      ["Saldo do lote", quantityOf(lot.quantity, product.unit)],
-      ["Estoque atual", quantityOf(stock.quantity, product.unit)],
-      ["Último custo", unitCostOf(stock.lastEntryCost, product.unit)],
-      ["Custo médio", unitCostOf(stock.averageCost, product.unit)],
-    ],
-  };
 }
 
 const RECEIVING_COLUMNS: readonly SearchColumn<ReceivingOption>[] = [
@@ -281,6 +252,7 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
         <p>Nenhuma mercadoria ativa cadastrada.</p>
       ) : (
         <RecordingLayout
+          title="Nova entrada"
           form={
             <form
               onSubmit={form.handleSubmit((values) => {
@@ -440,7 +412,10 @@ export function EntryPage({ products, suppliers }: EntryPageProps) {
             <SessionHistory
               title="Entradas lançadas"
               empty="O que você lançar aparece aqui."
-              items={recorded.map(historyItemOf)}
+              tableKey="session-entries"
+              rowNoun={{ one: "entrada", other: "entradas" }}
+              columns={ENTRY_COLUMNS}
+              items={recorded}
             />
           }
         />

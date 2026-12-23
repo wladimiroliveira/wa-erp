@@ -1,8 +1,7 @@
 import type { SearchOption } from "@/components/common/SearchCombobox";
-import { amountOf, packagingLabel } from "@/features/stock/stock-format";
+import { packagingLabel, packagingParts } from "@/features/stock/stock-format";
 import type { Product } from "@/lib/api";
 import { unitLabel } from "@/lib/units";
-import { readableQuantity } from "@/shared/units";
 
 /** A product in one of the ways it is received: in a packaging of its own, or loose. */
 export interface ReceivingOption extends SearchOption {
@@ -16,6 +15,9 @@ export interface ReceivingOption extends SearchOption {
   unit: string;
 }
 
+/** What stands for the brand and the weight of a product received loose. */
+export const LOOSE = { brand: "Sem embalagem", weight: "A granel" } as const;
+
 /** Every way each active merchandise is received (a production is what puts a manufactured product in stock): its active packagings in their order, then loose. */
 export function receivingOptions(products: Product[]): ReceivingOption[] {
   return products
@@ -25,31 +27,25 @@ export function receivingOptions(products: Product[]): ReceivingOption[] {
       const loose: ReceivingOption = {
         ...received,
         value: `${sku}:`,
-        label: `${description} · Sem embalagem (${unitLabel(unit)})`,
+        label: `${description} · ${LOOSE.brand} (${unitLabel(unit)})`,
         code: "",
         packaging: "",
-        brand: "Sem embalagem",
-        weight: "A granel",
+        ...LOOSE,
         unit: unitLabel(unit),
       };
 
       return [
         ...packagings
           .filter(({ isActive }) => isActive)
-          .map(({ id, brand, content, gtin }) => {
-            const readable = readableQuantity(content, unit);
-
-            return {
-              ...received,
-              value: `${sku}:${id}`,
-              label: `${description} · ${packagingLabel(brand, content, unit)}`,
-              code: gtin ?? "",
-              packaging: id,
-              brand,
-              weight: amountOf(readable.quantity),
-              unit: unitLabel(readable.unit),
-            };
-          }),
+          .map(({ id, brand, content, gtin }) => ({
+            ...received,
+            value: `${sku}:${id}`,
+            label: `${description} · ${packagingLabel(brand, content, unit)}`,
+            code: gtin ?? "",
+            packaging: id,
+            brand,
+            ...packagingParts(content, unit),
+          })),
         loose,
       ];
     });

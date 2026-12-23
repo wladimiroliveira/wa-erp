@@ -50,7 +50,12 @@ There is also no rule for where a form opens: a dialog, a side panel or a page.
 ### History
 
 - Holds **what was recorded since the screen opened**, newest first. It is gone on leaving or reloading.
-- Replaces the card shown after an entry: a new item is highlighted for a moment and opens to its details.
+- It is a **table, the same as the system's others** (`ArrangeableTable`, whose columns each user arranges): a row for each record, a column for each information, scrolling sideways in its own box
+  when they do not fit. Its columns are there from the start. A new row is highlighted for a moment.
+- In every table of the system, the button that restores the columns and the screen's actions sit above the
+  column headers, inside the table's box, and the count of its rows at its foot.
+- The form has a title, level with the one of the history, and a **bordered box** of its own and one width; the history takes the rest, and the whole
+  height even while empty: its rows scroll inside it.
 - After an entry **only the supplier stays**; outflow and product clear everything.
 
 ### Correcting and deleting (delivery 4)
@@ -74,8 +79,8 @@ error appearing. Nothing moves for whoever asked the system for reduced motion.
 
 - `FormField`: label, required mark, message and the accessibility attributes of its control.
 - `FormSection`: a titled block of fields.
-- `RecordingLayout`: form beside history.
-- `SessionHistory`: the list of what was recorded.
+- `RecordingLayout`: the form in its box, beside the history.
+- `SessionHistory`: the table of what was recorded.
 - `SearchCombobox`: the choice field that is typed into.
 
 ## Deliveries

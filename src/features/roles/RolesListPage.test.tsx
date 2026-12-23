@@ -32,12 +32,12 @@ describe("RolesListPage", () => {
     expect(screen.getByText("Ver usuários e papéis")).toBeInTheDocument();
   });
 
-  it("offers the registration as an icon button in the row of the count", () => {
+  it("offers the registration as an icon button above the table headers", () => {
     open([aRole({ name: "Gerente" })]);
 
     const create = screen.getByRole("button", { name: "Novo papel" });
     expect(create).toHaveTextContent("");
-    expect(create.closest("div")).toContainElement(screen.getByText("1 papel"));
+    expect(create.closest("div")).toContainElement(screen.getByRole("button", { name: "Restaurar colunas" }));
   });
 
   it("still offers the registration when the list is empty", () => {
